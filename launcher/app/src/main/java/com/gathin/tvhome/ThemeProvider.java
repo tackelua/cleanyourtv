@@ -50,6 +50,12 @@ public class ThemeProvider extends ContentProvider {
             if (images != null) for (File f : images) if (f.delete()) n++;
             return n;
         }
+        if (dir != null && ThemeFiles.isMusicCollection(uri.getPathSegments())) {
+            File[] tracks = new File(dir, ThemeFiles.MUSIC).listFiles((d, name) -> ThemeFiles.musicTrack(name));
+            int n = 0;
+            if (tracks != null) for (File f : tracks) if (f.delete()) n++;
+            return n;
+        }
         try {
             return file(uri).delete() ? 1 : 0;
         } catch (FileNotFoundException e) {

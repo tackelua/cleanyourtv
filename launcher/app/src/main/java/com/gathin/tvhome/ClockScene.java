@@ -67,14 +67,25 @@ final class ClockScene {
     private String order;
     private Map<String, Set<String>> moods;
     private String latitude, longitude;
+    private StandbyMusicPlayer musicPlayer;
 
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
             moveClock();
             shiftGlow();
-            advanceWallpaper();
+            if (musicPlayer != null) musicPlayer.checkQuietHours();
             handler.postDelayed(this, MOVE_MS);
+        }
+    };
+
+    private final Runnable wallpaperTick = new Runnable() {
+        @Override
+        public void run() {
+            advanceWallpaper();
+            if (rotation != null && rotationMs > 0 && rotation.size() >= 2) {
+                handler.postDelayed(this, rotationMs);
+            }
         }
     };
 
@@ -100,8 +111,13 @@ final class ClockScene {
         });
         handler.removeCallbacks(tick);
         handler.postDelayed(tick, MOVE_MS);
+        handler.removeCallbacks(wallpaperTick);
+        if (rotation != null && rotationMs > 0 && rotation.size() >= 2) {
+            handler.postDelayed(wallpaperTick, rotationMs);
+        }
         clockRefresh.start();
         if (wallpaperFile != null && !wallpaperShown) loadWallpaper();
+        if (musicPlayer != null) musicPlayer.start();
     }
 
     void stop() {
@@ -109,6 +125,7 @@ final class ClockScene {
         clockRefresh.stop();
         content.animate().cancel();
         wallpaperGeneration++;   // a decode still running must not attach its picture to a stopped scene
+        if (musicPlayer != null) musicPlayer.stop();
     }
 
     /**
@@ -126,6 +143,8 @@ final class ClockScene {
             return;
         }
         // clock_glow false: plain black behind the clock (OLED); the clock itself still moves every minute.
+        if (musicPlayer != null) musicPlayer.stop();
+        musicPlayer = new StandbyMusicPlayer(ctx, handler);
         glowOff = !cfg.clockGlow;
         if (glowOff) ambient.setBackground(null);
         if (!cfg.clockWallpaper) return;
@@ -143,7 +162,7 @@ final class ClockScene {
             wallpaperFile = current != null ? current : rotation.get(0);
             // Home only rotates while it is visible, so the screensaver carries the rotation on
             // itself; without this it holds one picture for as long as it is up.
-            rotationMs = cfg.wallpaperRotationMinutes * 60_000L;
+            rotationMs = cfg.wallpaperRotationMs();
             order = cfg.wallpaperOrder;
             moods = cfg.wallpaperMoods;
             latitude = moods.isEmpty() ? "" : ctx.getString(R.string.latitude);
@@ -173,9 +192,12 @@ final class ClockScene {
                 wallpaperShown = true;
                 // As the image, not the background: a background is stretched to the view, so a picture of
                 // another shape than the screen would be distorted. centerCrop scales and crops it like Home.
+                ambient.animate().cancel();
                 ambient.setBackground(null);
+                ambient.setAlpha(0.75f);
                 ambient.setImageDrawable(new LayerDrawable(new Drawable[]{
                         new BitmapDrawable(res, bmp), new ColorDrawable(shade)}));
+                ambient.animate().alpha(1f).setDuration(450).start();
             });
         }, "clock-wallpaper").start();
     }
@@ -211,12 +233,9 @@ final class ClockScene {
         }
     }
 
-    /** Step to the next picture once its turn is up; the tick already runs every minute. */
+    /** Step to the next picture once its turn is up. */
     private void advanceWallpaper() {
         if (rotation == null || rotationMs <= 0 || rotation.size() < 2) return;
-        shownMs += MOVE_MS;
-        if (shownMs < rotationMs) return;
-        shownMs = 0;
         // The same pick as Home's, so a shuffled collection stays shuffled and wallpaper_moods still
         // decides what may show at this hour.
         File next = WallpaperRotation.pick(playable(), wallpaperFile.getName(), order, random);
@@ -242,13 +261,20 @@ final class ClockScene {
         }).start();
     }
 
-    /** A random spot that keeps the whole clock on screen, with the glow centred behind it. */
+    /** Keeps the clock neatly inside the clean top bar when showing photos (zero face/photo occlusion), drifting gently horizontally. */
     private void placeClock() {
         View parent = (View) content.getParent();
         int maxX = Math.max(0, parent.getWidth() - content.getWidth());
         int maxY = Math.max(0, parent.getHeight() - content.getHeight());
-        float x = maxX * (0.1f + 0.8f * random.nextFloat());
-        float y = maxY * (0.1f + 0.8f * random.nextFloat());
+        float x;
+        float y;
+        if (wallpaperFile != null) {
+            x = maxX * (0.06f + 0.88f * random.nextFloat());
+            y = parent.getHeight() * (0.045f + 0.022f * random.nextFloat());
+        } else {
+            x = maxX * (0.1f + 0.8f * random.nextFloat());
+            y = maxY * (0.1f + 0.8f * random.nextFloat());
+        }
         content.setX(x);
         content.setY(y);
         if (parent.getWidth() > 0 && parent.getHeight() > 0) {

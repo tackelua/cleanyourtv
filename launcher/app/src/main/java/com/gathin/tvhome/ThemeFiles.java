@@ -6,8 +6,11 @@ import java.util.regex.Pattern;
 /** The files ThemeProvider may write or delete under Config.dir, by the URI's path segments. */
 final class ThemeFiles {
     static final String WALLPAPERS = "wallpapers";
+    static final String MUSIC = "music";
     /** The names tools/theme.sh accepts for a collection image, and the types WallpaperRotation reads. */
     private static final Pattern IMAGE = Pattern.compile("[A-Za-z0-9_.-]+\\.(jpg|jpeg|png|webp)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern AUDIO = Pattern.compile("[A-Za-z0-9_.-]+\\.(mp3|ogg|m4a|wav)",
             Pattern.CASE_INSENSITIVE);
 
     private ThemeFiles() {}
@@ -24,6 +27,9 @@ final class ThemeFiles {
                 && (collectionImage(segments.get(1)) || WallpaperCaptions.FILE_NAME.equals(segments.get(1)))) {
             return WALLPAPERS + "/" + segments.get(1);
         }
+        if (segments.size() == 2 && MUSIC.equals(segments.get(0)) && musicTrack(segments.get(1))) {
+            return MUSIC + "/" + segments.get(1);
+        }
         return null;
     }
 
@@ -32,7 +38,15 @@ final class ThemeFiles {
         return segments != null && segments.size() == 1 && WALLPAPERS.equals(segments.get(0));
     }
 
+    static boolean isMusicCollection(List<String> segments) {
+        return segments != null && segments.size() == 1 && MUSIC.equals(segments.get(0));
+    }
+
     static boolean collectionImage(String name) {
         return name != null && !name.startsWith(".") && IMAGE.matcher(name).matches();
+    }
+
+    static boolean musicTrack(String name) {
+        return name != null && !name.startsWith(".") && AUDIO.matcher(name).matches();
     }
 }
